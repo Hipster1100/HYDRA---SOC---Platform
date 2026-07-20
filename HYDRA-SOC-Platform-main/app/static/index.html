@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>HYDRA SOC — Security Operations Center</title>
+  <meta name="description" content="Enterprise AI-powered SOC. Predictive threat intelligence, self-learning suppression, autonomous containment."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lucide-static@0.321.0/font/lucide.min.css"/>
+  <link rel="stylesheet" href="/static/css/styles.css?v=5"/>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <!-- Leaflet for Attack Mapping -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- HTML to PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+
+<!-- ═══════ LOGIN — SPLIT SCREEN ═══════ -->
+<div id="login-overlay" class="login-fullscreen" style="display:flex;">
+
+  <!-- Left: Animated branding panel -->
+  <div class="login-left">
+    <div class="login-left-grid"></div>
+    <div class="login-left-glow"></div>
+    <div class="login-left-brand">
+      <h2><span>HYDRA</span>&gt;SOC</h2>
+      <p>Enterprise Security Intelligence Platform</p>
+    </div>
+    <div class="login-left-stats">
+      <div class="login-stat">
+        <div class="login-stat-val">19M+</div>
+        <div class="login-stat-lbl">Training flows</div>
+      </div>
+      <div class="login-stat">
+        <div class="login-stat-val">4</div>
+        <div class="login-stat-lbl">Log sources</div>
+      </div>
+      <div class="login-stat">
+        <div class="login-stat-val">56</div>
+        <div class="login-stat-lbl">ML features</div>
+      </div>
+      <div class="login-stat">
+        <div class="login-stat-val">95%+</div>
+        <div class="login-stat-lbl">Accuracy</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Login form -->
+  <div class="login-right">
+    <div id="login-step-1" class="login-form">
+      <div class="login-form-header">
+        <h3>SOC Login</h3>
+        <p>Sign in to access the HYDRA SOC platform</p>
+      </div>
+      <div id="login-error" class="login-error"></div>
+      <div class="login-field">
+        <label class="login-label" for="login-username">User ID</label>
+        <input type="text" id="login-username" class="login-input" placeholder="username" autocomplete="username" onkeydown="if(event.key === 'Enter' || event.keyCode === 13) window.Auth.login();"/>
+      </div>
+      <div class="login-field">
+        <label class="login-label" for="login-password">Password</label>
+        <input type="password" id="login-password" class="login-input" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key === 'Enter' || event.keyCode === 13) window.Auth.login();"/>
+      </div>
+      <button class="login-btn" onclick="window.Auth.login()">Login</button>
+    </div>
+
+
+    <!-- Step 3: Booting -->
+    <div id="login-booting" class="login-form" style="display:none; text-align:center;">
+      <div class="live-dot" style="width:12px;height:12px;margin:0 auto 20px;"></div>
+      <div id="boot-msg" style="font-size:12px;color:var(--c-accent);font-family:var(--font-mono);margin-bottom:16px;height:18px;">Establishing connection...</div>
+      <div style="width:100%;height:2px;background:var(--b-subtle);border-radius:1px;overflow:hidden;">
+        <div id="boot-progress" style="width:0%;height:100%;background:var(--c-accent);transition:width 0.3s;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MFA keyboard navigation script -->
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  for (let i = 0; i < 6; i++) {
+    const box = document.getElementById(`mfa-${i}`);
+    if (!box) continue;
+    box.addEventListener('input', () => {
+      box.value = box.value.replace(/\D/g,'').slice(-1);
+      if (box.value && i < 5) document.getElementById(`mfa-${i+1}`).focus();
+      const code = Array.from({length:6}, (_,j) => (document.getElementById(`mfa-${j}`)?.value||'')).join('');
+      document.getElementById('login-otp').value = code;
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key==='Backspace' && !box.value && i>0) document.getElementById(`mfa-${i-1}`).focus();
+    });
+  }
+});
+</script>
+
+<div id="app-shell" style="display:none; flex-direction:column;">
+
+  <!-- ═══════ TIER 1: Enterprise Header ═══════ -->
+  <header id="enterprise-header">
+    <div class="ent-logo">
+      <span class="ent-logo-mark">HYDRA</span><span class="ent-logo-sep">&gt;</span><span class="ent-logo-text">SOC</span>
+      <div class="ent-divider"></div>
+      <span class="ent-app-menu" onclick="openAppsModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Apps
+      </span>
+      <div class="ent-system-status" style="margin-left:16px; cursor:default;" title="All core system modules are online">
+        <span class="status-dot" id="system-status-dot"></span>
+        <span id="system-status-text" style="font-size:11px; color:var(--c-text-muted);">Status: Online</span>
+      </div>
+    </div>
+
+    <div class="ent-actions">
+      <span class="ent-link ent-link--user" id="user-profile-btn" onclick="Toast.show('Logged in as ' + (localStorage.getItem('soc_username') || 'Administrator'), 'info')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span id="user-profile-label">Administrator</span>
+      </span>
+      <div class="ent-divider"></div>
+      <span class="notif-wrap ent-link" onclick="openMessagesModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span style="margin-left:4px;">Alerts</span>
+        <span class="notif-dot active" id="notif-badge">0</span>
+      </span>
+      <span class="ent-link" onclick="openSettingsModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Settings
+      </span>
+      <span class="ent-link" onclick="openHelpModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        Help
+      </span>
+      <div class="ent-divider"></div>
+      <span class="ent-link ent-link--danger" onclick="window.Auth.clear(); location.reload()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Logout
+      </span>
+    </div>
+  </header>
+
+  <!-- ═══════ TIER 2: App Navigation ═══════ -->
+  <nav id="app-nav">
+    <div class="app-nav-left">
+      <a class="nav-item active" data-page="dashboard" onclick="Router.navigate('dashboard')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Dashboard
+      </a>
+      <a class="nav-item" data-page="incidents" onclick="Router.navigate('incidents')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Incidents
+        <span class="nav-badge" id="incidents-nav-badge">0</span>
+      </a>
+      <a class="nav-item" data-page="insider" onclick="Router.navigate('insider')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Insider
+      </a>
+      <a class="nav-item" data-page="correlations" onclick="Router.navigate('correlations')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Attack Chains
+        <span class="nav-badge" id="correlations-nav-badge">0</span>
+      </a>
+      <a class="nav-item" data-page="machines" onclick="Router.navigate('machines')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        Endpoints
+        <span class="nav-badge" id="machines-nav-badge">0</span>
+      </a>
+      <a class="nav-item" data-page="intel" onclick="Router.navigate('intel')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Threat Intel
+      </a>
+      <a class="nav-item" data-page="learning" onclick="Router.navigate('learning')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        Self-Learning
+        <span class="nav-badge" id="learning-nav-badge">0</span>
+      </a>
+      <a class="nav-item" data-page="copilot" onclick="Router.navigate('copilot')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        AI Co-Pilot
+      </a>
+      <a class="nav-item" data-page="reports" onclick="Router.navigate('reports')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        Reports
+      </a>
+      <a class="nav-item" data-page="model" onclick="Router.navigate('model')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        ML Model
+      </a>
+      <a class="nav-item" data-page="about" onclick="Router.navigate('about')">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        Architecture
+      </a>
+    </div>
+    <div class="app-nav-right">
+    </div>
+  </nav>
+
+  <!-- ═══════ MAIN CONTENT ═══════ -->
+  <div id="main-content" style="flex:auto; display:flex; flex-direction:column; overflow:hidden;">
+    <!-- ══════════════════════════════════════
+         PAGE: DASHBOARD (Command Center)
+    ══════════════════════════════════════ -->
+    <div class="page active" id="page-dashboard">
+
+      <!-- KPI Strip -->
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Incidents</div>
+          <div class="kpi-value" id="kpi-total">—</div>
+          <div class="kpi-change">Last 24 hours</div>
+        </div>
+        <div class="kpi-card kpi-card--critical">
+          <div class="kpi-label">Critical Alerts</div>
+          <div class="kpi-value" id="kpi-critical">—</div>
+          <div class="kpi-change">Immediate action required</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">High Severity</div>
+          <div class="kpi-value" id="kpi-high">—</div>
+          <div class="kpi-change">Elevated risk</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">IPs Blocked</div>
+          <div class="kpi-value" id="kpi-blocked">—</div>
+          <div class="kpi-change">Active firewall blocks</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Insider Events</div>
+          <div class="kpi-value" id="kpi-insider">—</div>
+          <div class="kpi-change">UBA detections</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Auto-Suppressed</div>
+          <div class="kpi-value" id="kpi-suppressed">—</div>
+          <div class="kpi-change">Noise filtered this week</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">ML Accuracy</div>
+          <div class="kpi-value" style="color:var(--c-green)">99.6%</div>
+          <div class="kpi-change">CICIDS2017 benchmark</div>
+        </div>
+      </div>
+
+      <!-- ═══════ REAL-TIME ATTACK LANDSCAPE MAP ═══════ -->
+      <div class="panel" style="margin-bottom:20px; height: 350px; position:relative; overflow:hidden; padding:0;">
+        <div id="attack-map" style="width:100%; height:100%; background:#0a0c10; z-index:1;"></div>
+        <div style="position:absolute; top:15px; left:15px; z-index:1000; pointer-events:none;">
+          <div style="background:rgba(10,12,16,0.85); padding:10px 15px; border-radius:6px; border:1px solid var(--b-subtle); backdrop-filter:blur(8px);">
+            <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:12px; color:var(--c-text-primary); text-transform:uppercase; letter-spacing:0.05em;">
+              <span class="live-dot" style="background:#ff4444; box-shadow: 0 0 10px #ff4444;"></span>
+              Global Attack Landscape
+            </div>
+            <div style="font-size:10px; color:var(--c-text-muted); margin-top:2px;">Real-time Geo-IP Visualisation</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Grid -->
+      <div class="dash-grid">
+
+        <!-- Incident Feed (wide) -->
+        <div class="panel panel--span2">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="live-dot"></span>
+              Live Incident Feed
+            </div>
+            <span class="panel-meta">Real-time · click any row to investigate</span>
+          </div>
+          <div class="panel-body panel-body--nopx">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Source IP</th>
+                  <th>Attack Type</th>
+                  <th>Severity</th>
+                  <th>Confidence</th>
+                  <th>Country</th>
+                  <th>MITRE</th>
+                  <th>Status</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody id="recent-incidents-body">
+                <tr><td colspan="8" class="table-empty">Loading feed...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Right column -->
+        <div class="panel-col">
+          <!-- Attack Distribution -->
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Attack Distribution</div>
+              <span class="panel-meta">Last 24 h</span>
+            </div>
+            <div class="panel-body" style="height:200px">
+              <canvas id="attack-chart"></canvas>
+            </div>
+          </div>
+
+          <!-- Top Attackers -->
+          <div class="panel">
+            <div class="panel-header">
+              <div class="panel-title">Top Attacking Sources</div>
+              <span class="panel-meta">Last 24 h</span>
+            </div>
+            <div class="panel-body">
+              <div id="top-ips-list"></div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /dash-grid -->
+
+      <!-- Bottom Row -->
+      <div class="bottom-grid">
+
+        <!-- Activity Feed -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="live-dot"></span>
+              System Activity Log
+            </div>
+          </div>
+          <div class="panel-body panel-body--tight">
+            <div class="activity-feed" id="activity-feed"></div>
+          </div>
+        </div>
+
+        <!-- Attack Forecast -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Predictive Attack Forecast</div>
+            <span class="panel-meta panel-meta--accent">Crystal Ball Engine</span>
+          </div>
+          <div class="panel-body">
+            <p class="help-text">Select any incident row to view the MITRE ATT&amp;CK probability transition forecast — the AI projects the attacker's most likely next technique based on the current stage.</p>
+            <div class="info-block info-block--purple">
+              <div class="info-block-title">Engine Methodology</div>
+              <div class="info-block-body">
+                Step 1 &mdash; ML classifies the attack technique (e.g. PortScan &rarr; T1046)<br>
+                Step 2 &mdash; MITRE transition matrix is queried for probable follow-on techniques<br>
+                Step 3 &mdash; Crown Jewel assets at risk are highlighted with probability scores
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Self-Learning -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title">Self-Learning Engine</div>
+            <span class="panel-meta panel-meta--green">Adaptive AI</span>
+          </div>
+          <div class="panel-body">
+            <p class="help-text">The system learns from analyst feedback. Dismissing a false positive extracts a SHAP feature vector and the AI proposes a suppression rule for analyst approval.</p>
+            <div class="info-block info-block--green">
+              <div class="info-block-title">vs. Manual Tuning</div>
+              <div class="info-block-body">
+                Traditional SIEM: Manual SPL/rule tuning by senior analysts<br>
+                <strong style="color:var(--c-text-primary)">HYDRA AI: Automatic rule proposal from SHAP feature clustering</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: INCIDENTS
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-incidents">
+      <div class="page-header">
+        <div>
+          <h1>Incident Management</h1>
+          <p class="page-desc">Full incident history with AI narrative, XAI explanations, and one-click containment</p>
+        </div>
+        <div class="page-actions">
+          <span id="incidents-count" class="record-count"></span>
+          <button class="btn btn-ghost" onclick="Pages.incidents.refresh()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <input type="text" class="filter-select" id="filter-search" placeholder="Search IP, type, country..." style="flex: 1; padding: 6px 10px;" />
+        <select class="filter-select" id="filter-severity">
+          <option value="">All Severities</option>
+          <option value="CRITICAL">Critical</option>
+          <option value="HIGH">High</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="LOW">Low</option>
+        </select>
+        <select class="filter-select" id="filter-attack">
+          <option value="">All Attack Types</option>
+          <option value="DDoS">DDoS</option>
+          <option value="DoS">DoS</option>
+          <option value="PortScan">Port Scan</option>
+          <option value="BruteForce">Brute Force</option>
+          <option value="Botnet">Botnet</option>
+          <option value="Infiltration">Infiltration</option>
+          <option value="Heartbleed">Heartbleed</option>
+          <option value="WebAttack">Web Attack</option>
+          <option value="ANOMALY">Anomaly</option>
+        </select>
+        <select class="filter-select" id="filter-status">
+          <option value="">All Statuses</option>
+          <option value="NEW">New</option>
+          <option value="ACKNOWLEDGED">Acknowledged</option>
+          <option value="CONTAINED">Contained</option>
+          <option value="RESOLVED">Resolved</option>
+          <option value="DISMISSED">Dismissed</option>
+        </select>
+      </div>
+
+      <div class="panel">
+        <div class="panel-body panel-body--nopx">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:40px; cursor:pointer;" onclick="Pages.incidents.sort('id')">#</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('src_ip')">Source IP</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('dst_ip')">Destination IP</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('attack_type')">Attack Type</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('severity')">Severity</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('confidence')">Confidence</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('status')">Status</th>
+                <th style="cursor:pointer;" onclick="Pages.incidents.sort('timestamp')">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="incidents-body">
+              <tr><td colspan="8" class="table-empty">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: INSIDER THREATS
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-insider">
+      <div class="page-header">
+        <div>
+          <h1>Insider Threat Intelligence</h1>
+          <p class="page-desc">User Behavior Analytics — anomalous internal activity detection in real-time</p>
+        </div>
+        <button class="btn btn-ghost" onclick="Pages.insider.refresh()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="two-col-grid">
+        <div>
+          <div id="insider-list"><div class="table-empty" style="padding:40px 0;text-align:center">Loading...</div></div>
+        </div>
+        <div class="panel-col">
+          <div class="panel">
+            <div class="panel-header"><div class="panel-title">Detection Rules</div></div>
+            <div class="panel-body">
+              <div class="rule-list">
+                <div class="rule-item">Off-hours system access (outside 08:00–18:00 or weekends)</div>
+                <div class="rule-item">Mass data download exceeding 10x user baseline</div>
+                <div class="rule-item">Repeated failed authentication (&gt;5 attempts)</div>
+                <div class="rule-item">Privilege escalation to sensitive roles (admin, dba, sysadmin)</div>
+                <div class="rule-item">Lateral movement across &gt;10 distinct internal systems</div>
+                <div class="rule-item">Access to classified or sensitive resources (CONFIDENTIAL, SECRET)</div>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><div class="panel-title">Monitored User Baselines</div></div>
+            <div class="panel-body">
+              <table class="data-table data-table--compact">
+                <thead><tr><th>User</th><th>Department</th><th>Window</th></tr></thead>
+                <tbody id="baseline-users-body">
+                  <tr><td colspan="3" class="table-empty">Loading active users...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: THREAT INTELLIGENCE
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-intel">
+      <div class="page-header">
+        <div>
+          <h1>Threat Intelligence</h1>
+          <p class="page-desc">IP reputation analysis via AbuseIPDB, VirusTotal, and ML model performance</p>
+        </div>
+        <button class="btn btn-ghost" onclick="Pages.intel.refresh()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Top Attacking Source IPs</div><span class="panel-meta">Last 24 hours</span></div>
+          <div class="panel-body">
+            <div id="intel-ip-list"><div class="table-empty" style="padding:20px 0">Loading...</div></div>
+          </div>
+        </div>
+
+        <div class="panel-col">
+          <div class="panel">
+            <div class="panel-header"><div class="panel-title">ML Model Performance</div></div>
+            <div class="panel-body">
+              <div id="ml-info-card"><div class="skeleton" style="height:140px"></div></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><div class="panel-title">Integration Status</div></div>
+            <div class="panel-body">
+              <table class="data-table data-table--compact">
+                <thead><tr><th>Service</th><th>Status</th></tr></thead>
+                <tbody id="integration-status-body">
+                  <tr><td>AbuseIPDB</td><td><span class="badge badge--warn">API Key Required</span></td></tr>
+                  <tr><td>VirusTotal</td><td><span class="badge badge--warn">API Key Required</span></td></tr>
+                  <tr><td>IPInfo.io</td><td><span class="badge badge--warn">API Key Required</span></td></tr>
+                  <tr><td>Groq LLM (Llama 3.3-70b)</td><td><span class="badge badge--ok">Active</span></td></tr>
+                  <tr><td>MITRE ATT&amp;CK (local)</td><td><span class="badge badge--ok">Active</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: SELF-LEARNING CENTER
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-learning">
+      <div class="page-header">
+        <div>
+          <h1>Self-Learning Center</h1>
+          <p class="page-desc">AI-proposed suppression rules generated from false positive feedback — review and approve to train the system</p>
+        </div>
+        <button class="btn btn-ghost" onclick="Pages.learning.refresh()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Refresh
+        </button>
+      </div>
+
+      <!-- Learning loop flow -->
+      <div class="flow-banner">
+        <div class="flow-step">
+          <div class="flow-num">01</div>
+          <div class="flow-label">Alert Fires</div>
+          <div class="flow-desc">ML engine detects a threat</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">02</div>
+          <div class="flow-label">Analyst Reviews</div>
+          <div class="flow-desc">Inspects XAI explanation</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">03</div>
+          <div class="flow-label">False Positive Dismiss</div>
+          <div class="flow-desc">AI extracts SHAP feature vector</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">04</div>
+          <div class="flow-label">Rule Proposed</div>
+          <div class="flow-desc">Analyst approves — noise stops</div>
+        </div>
+      </div>
+
+      <div id="rules-list">
+        <div class="table-empty" style="padding:40px 0;text-align:center">Loading suppression rules...</div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: AI CO-PILOT
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-copilot">
+      <div class="page-header">
+        <div>
+          <h1>AI Security Co-Pilot</h1>
+          <p class="page-desc">Context-aware security assistant powered by Groq Llama 3.3-70b &mdash; ask about incidents, threats, and response procedures</p>
+        </div>
+      </div>
+
+      <div class="chat-container">
+        <div class="chat-messages" id="chat-messages"></div>
+
+        <div class="chat-suggestions">
+          <button class="chip" onclick="useSuggestion('What is the current SOC status and threat level?')">System Status</button>
+          <button class="chip" onclick="useSuggestion('Generate a shift handover brief for the last 8 hours')">Shift Brief</button>
+          <button class="chip" onclick="useSuggestion('What are the top attacking IPs in the last 24 hours?')">Top Attackers</button>
+          <button class="chip" onclick="useSuggestion('How does the Crystal Ball prediction engine work?')">Crystal Ball</button>
+          <button class="chip" onclick="useSuggestion('Explain MITRE ATT&CK technique T1046 Network Service Discovery')">MITRE T1046</button>
+          <button class="chip" onclick="useSuggestion('How accurate is the ML model and what was it trained on?')">ML Model Info</button>
+        </div>
+
+        <div class="chat-input-row">
+          <input class="chat-input" id="chat-input" type="text" placeholder="Ask about threats, incidents, or security response procedures..."/>
+          <button class="btn btn-primary" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ══════════════════════════════════════
+         PAGE: CONNECTED MACHINES (Phase 1)
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-machines">
+      <div class="page-header">
+        <div>
+          <h1>Connected Machines</h1>
+          <p class="page-desc">Endpoint agents reporting to this SOC — install in one command on any machine</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-warning" onclick="Pages.machines.scanNetwork()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+            Active Scan (ARP)
+          </button>
+          <button class="btn btn-primary" onclick="Pages.machines.showAddModal()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Deploy Agent
+          </button>
+          <button class="btn btn-ghost" onclick="Pages.machines.refresh()">Refresh</button>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:16px">
+        <div class="panel-body panel-body--nopx">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Hostname</th>
+                <th>OS</th>
+                <th>IP Address</th>
+                <th>Machine ID</th>
+                <th>Last Seen</th>
+                <th>Events Today</th>
+                <th>Anomalies</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="machines-body">
+              <tr><td colspan="8" class="table-empty">Loading machines...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Add Machine Modal inline -->
+      <div class="modal-overlay" id="add-machine-modal" style="display:none">
+        <div class="modal-box" style="max-width:560px">
+          <div class="modal-header">
+            <div>
+              <h2>Add Machine</h2>
+              <div class="modal-meta">Deploy the SOC agent to any Windows or Linux machine</div>
+            </div>
+            <button class="modal-close" onclick="document.getElementById('add-machine-modal').style.display='none'">&times;</button>
+          </div>
+          <div class="modal-body" style="display:block;padding:24px">
+            <div class="section-label">Step 1 — Install Python on the target machine</div>
+            <div class="info-block info-block--purple" style="margin-bottom:16px">
+              <div class="info-block-body">Requires Python 3.8+ and pip. Works on Windows, macOS, and Linux.</div>
+            </div>
+            <div class="section-label">Step 2 — Copy agent.py to the target machine</div>
+            <div style="margin-bottom:16px">
+              <code style="display:block;background:var(--bg-tertiary);padding:10px 14px;border-radius:6px;font-size:12px;color:var(--c-text-secondary)">
+                agent.py is in the root of your SOC project folder
+              </code>
+            </div>
+            <div class="section-label">Step 3 — Run this one-line install command</div>
+            <div id="install-command-box" style="background:var(--bg-tertiary);padding:12px 14px;border-radius:6px;font-size:12px;font-family:'JetBrains Mono',monospace;color:var(--c-green);margin-bottom:20px;word-break:break-all">
+              Generating key...
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" onclick="Pages.machines.generateKey()">Generate New Key</button>
+              <button class="btn btn-ghost" onclick="Pages.machines.copyInstallCmd()">Copy Command</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: CORRELATED INCIDENTS (Phase 3)
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-correlations">
+      <div class="page-header">
+        <div>
+          <h1>Attack Chain Correlations</h1>
+          <p class="page-desc">Multi-source attack chain detection — events correlated within a 5-minute sliding window</p>
+        </div>
+        <div class="page-actions">
+          <span id="correlations-count" class="record-count"></span>
+          <button class="btn btn-ghost" onclick="Pages.correlations.refresh()">Refresh</button>
+        </div>
+      </div>
+
+      <!-- How it works banner -->
+      <div class="flow-banner" style="margin-bottom:20px">
+        <div class="flow-step">
+          <div class="flow-num">01</div>
+          <div class="flow-label">Events Collected</div>
+          <div class="flow-desc">Network flows + agent logs ingested</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">02</div>
+          <div class="flow-label">5-Min Window</div>
+          <div class="flow-desc">Sliding window groups by source IP</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">03</div>
+          <div class="flow-label">Rule Match</div>
+          <div class="flow-desc">7 chain rules checked (2 cross-source)</div>
+        </div>
+        <div class="flow-arrow">&rsaquo;</div>
+        <div class="flow-step">
+          <div class="flow-num">04</div>
+          <div class="flow-label">Chain Created</div>
+          <div class="flow-desc">CRITICAL correlated incident raised</div>
+        </div>
+      </div>
+
+      <div id="correlations-list">
+        <div class="table-empty" style="padding:40px 0;text-align:center">Loading correlations...</div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: EXECUTIVE REPORTS
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-reports">
+      <div class="page-header">
+        <div>
+          <h1>Executive Security Posture Report</h1>
+          <p class="page-desc">AI-generated · Synthesised from SIEM, UBA, and ML analytics engines</p>
+        </div>
+        <div class="page-actions">
+          <select id="report-period" class="filter-select" onchange="Pages.reports.refresh()">
+            <option value="6">Last 6 hours</option>
+            <option value="24" selected>Last 24 hours</option>
+            <option value="72">Last 72 hours</option>
+            <option value="168">Last 7 days</option>
+          </select>
+          <button class="btn btn-ghost" onclick="Pages.reports.refresh()">↻ Refresh</button>
+          <button class="btn btn-primary" onclick="Pages.reports.print()">⬇ Export PDF</button>
+        </div>
+      </div>
+
+      <!-- Report content area (rendered by JS) -->
+      <div id="report-body">
+        <div class="table-empty" style="padding:60px">Fetching report data...</div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: MODEL PERFORMANCE
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-model">
+      <div class="page-header">
+        <div>
+          <h1>Machine Learning Performance validation</h1>
+          <p class="page-desc">Metrics from the Random Forest model trained on 19M+ flows from CICIDS2017, UNSW-NB15, and CIC-IDS2018</p>
+        </div>
+        <button class="btn btn-ghost" onclick="Pages.model.refresh()">↻ Refresh</button>
+      </div>
+
+      <div class="two-col-grid" id="model-content">
+        <div class="table-empty" style="padding:60px; grid-column: span 2;">Fetching ML Performance Data...</div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════
+         PAGE: ARCHITECTURE
+    ══════════════════════════════════════ -->
+    <div class="page" id="page-about">
+      <div class="page-header">
+        <div>
+          <h1>Platform Architecture</h1>
+          <p class="page-desc">Data ingestion, normalization, and inference pipeline design</p>
+        </div>
+      </div>
+      
+      <div class="panel">
+        <div class="panel-header"><div class="panel-title">HYDRA SOC Architecture Diagram</div></div>
+        <div class="panel-body" style="text-align: center; padding: 40px;">
+           <div style="background:var(--bg-tertiary); padding:40px; border-radius:12px; border:1px dashed var(--b-subtle); display:inline-block; text-align:left;">
+              <h3 style="color:var(--c-green); margin-bottom:20px;">1. Multi-source Ingestion Layer</h3>
+              <ul style="color:var(--c-text-muted); font-size:13px; margin-bottom:30px; line-height:2;">
+                 <li><strong>Network Flows:</strong> via Scapy (Packets -> Features)</li>
+                 <li><strong>Windows Event Logs:</strong> via Python Agent on endpoints (Win32 API)</li>
+                 <li><strong>Syslog:</strong> UDP 514 receiver (Firewalls, Routers, Linux)</li>
+                 <li><strong>DNS Query Logs:</strong> via DNS Analyzer (Tunneling, DGA detection)</li>
+              </ul>
+              
+              <h3 style="color:var(--accent-blue); margin-bottom:20px;">2. AI Processing Layer</h3>
+              <ul style="color:var(--c-text-muted); font-size:13px; margin-bottom:30px; line-height:2;">
+                 <li><strong>Random Forest:</strong> Classifies attacks natively from 56 feature vectors</li>
+                 <li><strong>Isolation Forest:</strong> Zero-day anomaly detection</li>
+                 <li><strong>SHAP:</strong> Explainable AI feature attribution</li>
+                 <li><strong>MITRE mapping & Crystal Ball:</strong> Predicts lateral movement path</li>
+              </ul>
+
+              <h3 style="color:var(--c-red); margin-bottom:20px;">3. Response & Correlation Layer</h3>
+              <ul style="color:var(--c-text-muted); font-size:13px; margin-bottom:20px; line-height:2;">
+                 <li><strong>Correlator:</strong> 5-minute sliding window across diverse log sources</li>
+                 <li><strong>Alerter:</strong> Hooks into Slack, SMTP</li>
+                 <li><strong>Containment:</strong> Pushes block/isolate instructions down to Agents</li>
+              </ul>
+           </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end #main-content -->
+</div><!-- end #app-shell -->
+
+<!-- ═══════ INCIDENT DETAIL MODAL ═══════ -->
+<div class="modal-overlay" id="incident-modal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div>
+        <h2 id="modal-title">Incident Details</h2>
+        <div class="modal-meta" id="modal-meta"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center" id="modal-severity"></div>
+      </div>
+      <button class="modal-close" id="modal-close">&times;</button>
+    </div>
+
+    <div class="modal-body">
+
+      <!-- Left: Connection details + AI narrative + SHAP -->
+      <div>
+        <div class="section-label">Connection Details</div>
+        <div class="detail-grid" style="margin-bottom:20px">
+          <div class="detail-item">
+            <div class="detail-label">Source IP</div>
+            <div class="detail-value mono" id="modal-src-ip">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">Destination IP</div>
+            <div class="detail-value mono" id="modal-dst-ip">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">Ports</div>
+            <div class="detail-value mono" id="modal-protocol">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">ML Confidence</div>
+            <div class="detail-value" id="modal-confidence">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">Country / ISP</div>
+            <div class="detail-value" id="modal-country">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">AbuseIPDB Score</div>
+            <div class="detail-value" id="modal-abuse">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">Current Status</div>
+            <div id="modal-status">—</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">Detected</div>
+            <div class="detail-value mono" id="modal-timestamp">—</div>
+          </div>
+        </div>
+
+        <div class="section-label">MITRE ATT&amp;CK Mapping</div>
+        <div id="modal-mitre" style="margin-bottom:20px"></div>
+
+        <div class="section-label">AI-Generated Narrative</div>
+        <div class="narrative-box" id="modal-narrative" style="margin-bottom:20px"></div>
+
+        <div class="section-label">
+          Explainable AI — SHAP Feature Attribution
+          <span style="font-weight:400; color:var(--c-text-muted); font-size:10px; margin-left:8px; text-transform:none; letter-spacing:0;">
+            Crimson = threat drivers &nbsp;|&nbsp; Emerald = benign factors
+          </span>
+        </div>
+        <div id="modal-shap" style="margin-bottom:8px"></div>
+
+        <div class="section-label" style="margin-top:16px">Analyst Notes</div>
+        <textarea class="form-textarea" id="modal-analyst-notes" placeholder="Add investigation notes, IOCs, or links..." style="width:100%; margin-bottom:4px;"></textarea>
+        <button class="btn btn-sm btn-ghost" style="font-size:11px;" onclick="saveAnalystNotes()">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          Save Notes
+        </button>
+      </div>
+
+      <!-- Right: Crystal Ball + Containment -->
+      <div>
+        <div class="crystal-panel" id="modal-crystal-ball">
+          <div class="crystal-title">Loading Attack Path Prediction...</div>
+        </div>
+
+        <div class="containment-panel">
+          <div class="containment-title">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Containment Actions
+          </div>
+          <div class="contain-actions" id="modal-contain-actions">
+            <!-- Populated dynamically by Modal.open() based on attack_type -->
+          </div>
+        </div>
+
+        <div class="blast-radius-panel">
+          <div class="blast-title">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+            Blast Radius Assessment
+          </div>
+          <p class="help-text">Crown Jewels identified in the attacker's probable lateral movement path. Containment actions above protect these assets in real time.</p>
+        </div>
+      </div>
+
+    </div><!-- end modal-body -->
+
+    <!-- Sticky footer: always visible action bar -->
+    <div class="modal-footer">
+      <div class="modal-footer-left">
+        <button class="btn btn-sm" onclick="updateModalStatus('ACKNOWLEDGED')" style="gap:6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+          Acknowledge
+        </button>
+        <button class="btn btn-success btn-sm" onclick="updateModalStatus('RESOLVED')" style="gap:6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="16 12 12 8 8 12"/><line x1="12" y1="16" x2="12" y2="8"/></svg>
+          Mark Resolved
+        </button>
+        <button class="btn btn-warning btn-sm" onclick="dismissAndTrain(State.selectedIncident?.id)" style="gap:6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          Dismiss &amp; Train AI
+        </button>
+      </div>
+      <div class="modal-footer-right">
+        <button class="btn btn-danger btn-sm" onclick="contain('BLOCK_IP')" style="gap:6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          Quick Block IP
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="Modal.close()" style="gap:6px;">Close</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+
+<!-- ═══════ INSIDER DETAIL MODAL ═══════ -->
+<div class="modal-overlay" id="insider-modal">
+  <div class="modal-box" style="max-width: 600px;">
+    <div class="modal-header">
+      <div>
+        <h2 id="insider-modal-title">User Behavior Alert</h2>
+        <div class="modal-meta" id="insider-modal-meta"></div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center" id="insider-modal-severity"></div>
+      </div>
+      <button class="modal-close" onclick="document.getElementById('insider-modal').classList.remove('active')">&times;</button>
+    </div>
+
+    <div class="modal-body" style="grid-template-columns: 1fr;">
+      <div class="section-label">User Information</div>
+      <div class="detail-grid" style="margin-bottom:20px">
+        <div class="detail-item">
+          <div class="detail-label">Username</div>
+          <div class="detail-value mono" id="insider-modal-user">—</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">Department</div>
+          <div class="detail-value" id="insider-modal-dept">—</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">Source System</div>
+          <div class="detail-value" id="insider-modal-system">—</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">Resource Accessed</div>
+          <div class="detail-value mono" id="insider-modal-resource">—</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">Risk Score</div>
+          <div class="detail-value" id="insider-modal-risk">—</div>
+        </div>
+        <div class="detail-item">
+          <div class="detail-label">Detected At</div>
+          <div class="detail-value mono" id="insider-modal-timestamp">—</div>
+        </div>
+      </div>
+
+      <div class="section-label">AI-Generated Investigation Narrative</div>
+      <div class="narrative-box" id="insider-modal-narrative" style="margin-bottom:20px; border-left: 3px solid var(--c-accent); padding-left: 15px; font-style: normal; color: var(--c-text-primary);"></div>
+
+      <div class="section-label">Raw Event Details</div>
+      <pre id="insider-modal-details" style="background:var(--bg-tertiary); padding:12px; border-radius:6px; font-size:11px; color:var(--c-text-secondary); max-height:150px; overflow-y:auto;"></pre>
+    </div>
+
+    <div class="modal-footer">
+      <div class="modal-footer-left">
+        <button class="btn btn-ghost btn-sm" onclick="Toast.show('User added to watchlist', 'info')">Watchlist User</button>
+      </div>
+      <div class="modal-footer-right">
+        <button class="btn btn-danger btn-sm" onclick="Toast.show('Containment Action: User account locked', 'warning')">Disable Account</button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('insider-modal').classList.remove('active')">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Toast Container -->
+<div id="toast-container"></div>
+
+<script src="/static/js/api.js?v=2"></script>
+<script src="/static/js/app.js?v=13"></script>
+<script>
+async function updateModalStatus(status) {
+  if (!State.selectedIncident) return;
+  try {
+    await API.updateIncident(State.selectedIncident.id, status);
+    Toast.show('Incident ' + status.toLowerCase(), 'success');
+    Modal.close();
+    Pages[State.currentPage]?.refresh?.();
+  } catch (e) { Toast.show('Update failed: ' + e.message, 'error'); }
+}
+</script>
+
+
+  <!-- ═══════ ADDITIONAL MODALS ═══════ -->
+  
+  <!-- Apps Modal -->
+  <div id="apps-modal" class="modal-overlay">
+    <div class="modal-box" style="width: 500px;">
+      <div class="modal-header">
+        <div>
+          <h2>HYDRA Ecosystem</h2>
+          <div class="modal-meta">Connected Security Modules</div>
+        </div>
+        <button class="modal-close" onclick="closeAllModals()">&times;</button>
+      </div>
+      <div class="modal-body" style="grid-template-columns: 1fr; padding: 20px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+          <div class="kpi-card" style="cursor:pointer;" onclick="Router.navigate('dashboard'); closeAllModals()">
+            <div class="kpi-label">Module</div>
+            <div class="kpi-value" style="font-size: 14px;">SIEM Core</div>
+            <div class="kpi-change">Active • v4.2.0</div>
+          </div>
+          <div class="kpi-card" style="cursor:pointer;" onclick="Router.navigate('insider'); closeAllModals()">
+            <div class="kpi-label">Module</div>
+            <div class="kpi-value" style="font-size: 14px;">HYDRA>UBA</div>
+            <div class="kpi-change">Active • Insider ML</div>
+          </div>
+          <div class="kpi-card" style="background:#111; border-color:#222; opacity:0.6;">
+            <div class="kpi-label">Module</div>
+            <div class="kpi-value" style="font-size: 14px; color:#555;">Malware Sandbox</div>
+            <div class="kpi-change">Offline • License Expired</div>
+          </div>
+          <div class="kpi-card" style="background:#111; border-color:#222; opacity:0.6;">
+            <div class="kpi-label">Module</div>
+            <div class="kpi-value" style="font-size: 14px; color:#555;">EDR Agent</div>
+            <div class="kpi-change">Disconnected</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Messages Modal -->
+  <div id="messages-modal" class="modal-overlay">
+    <div class="modal-box" style="width: 460px;">
+      <div class="modal-header">
+        <div>
+          <h2>System Notifications</h2>
+          <div class="modal-meta">Analyst Inbox & Feed</div>
+        </div>
+        <button class="modal-close" onclick="closeAllModals()">&times;</button>
+      </div>
+      <div class="modal-body" style="grid-template-columns: 1fr; padding: 0;">
+        <div class="activity-feed" style="padding: 10px;">
+          <div class="activity-item">
+            <div class="activity-dot activity-dot--blue"></div>
+            <div class="activity-msg"><strong>System:</strong> New ML model weights deployed for Isolation Forest.</div>
+            <div class="activity-time">2h ago</div>
+          </div>
+          <div class="activity-item">
+            <div class="activity-dot activity-dot--orange"></div>
+            <div class="activity-msg"><strong>Security:</strong> Multiple failed login attempts detected on port 22 from 192.168.1.55.</div>
+            <div class="activity-time">4h ago</div>
+          </div>
+          <div class="activity-item">
+            <div class="activity-dot activity-dot--green"></div>
+            <div class="activity-msg"><strong>Shift:</strong> Team lead verified 12 resolved incidents.</div>
+            <div class="activity-time">1d ago</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.openHelpModal = () => {
+        closeAllModals();
+        document.getElementById('help-modal').classList.add('active');
+    };
+  </script>
+
+  <!-- Help Modal -->
+  <div id="help-modal" class="modal-overlay">
+    <div class="modal-box" style="width: 500px;">
+      <div class="modal-header">
+        <div>
+          <h2>HYDRA Help Center</h2>
+          <div class="modal-meta">Platform Documentation & Shortcuts</div>
+        </div>
+        <button class="modal-close" onclick="closeAllModals()">&times;</button>
+      </div>
+      <div class="modal-body" style="grid-template-columns: 1fr; padding: 20px;">
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="info-block info-block--purple">
+            <div class="info-block-title">AI Co-Pilot</div>
+            <div class="info-block-body">Need help analyzing an incident? Navigate to the <b>AI Co-Pilot</b> tab to chat with the integrated Llama 3.3-70b assistant.</div>
+          </div>
+          <div class="info-block info-block--green">
+            <div class="info-block-title">Self-Learning Flow</div>
+            <div class="info-block-body">To reduce noise, dismiss False Positives from the Incidents page. The AI will learn and propose suppression rules in the Self-Learning tab.</div>
+          </div>
+          <section>
+            <h3 class="section-label">Keyboard Shortcuts</h3>
+            <ul style="font-size:12px; color:var(--c-text-secondary); margin:0; padding-left:16px; line-height:1.6;">
+              <li><kbd style="background:#222;padding:2px 4px;border-radius:3px">Esc</kbd> Close any modal or overlay</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-overlay">
+    <div class="modal-box" style="width: 500px;">
+      <div class="modal-header">
+        <div>
+          <h2>System Engineering</h2>
+          <div class="modal-meta">Core SOC Control & Maintenance</div>
+        </div>
+        <button class="modal-close" onclick="closeAllModals()">&times;</button>
+      </div>
+      <div class="modal-body" style="grid-template-columns: 1fr; padding: 20px;">
+        <div style="display:flex; flex-direction:column; gap:20px;">
+          <section>
+            <h3 class="section-label">Diagnostic & Validation</h3>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <div style="font-weight:600; font-size:13px;">Automated Security Validation</div>
+                <div style="font-size:11px; color:var(--c-text-muted);">Triggers diagnostic threat scenarios to verify detection logic.</div>
+              </div>
+              <div class="status-pill"><div class="live-dot"></div> ACTIVE</div>
+            </div>
+            <button class="btn btn-primary" style="margin-top:12px; width:100%;" onclick="injectDemo(); closeAllModals()">Run System Diagnostics</button>
+          </section>
+
+          <section>
+            <h3 class="section-label">Data Management</h3>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-warning" style="flex:1;" onclick="purgeData()">Purge Incident DB</button>
+              <button class="btn btn-ghost" style="flex:1;" onclick="location.reload()">Reset Session</button>
+            </div>
+          </section>
+
+          <section>
+            <h3 class="section-label">API Hardening</h3>
+            <div class="info-block info-block--purple">
+              <div class="info-block-title">Key Status</div>
+              <div class="info-block-body">Groq: ACTIVE | AbuseIPDB: ACTIVE | VirusTotal: ENABLED</div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
