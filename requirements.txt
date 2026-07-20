@@ -1,0 +1,48 @@
+# Core Framework
+flask
+flask-cors
+flask-sqlalchemy
+gunicorn
+
+# Database
+mysql-connector-python
+SQLAlchemy
+PyMySQL
+
+# Machine Learning
+scikit-learn
+numpy
+pandas
+joblib
+shap
+imbalanced-learn
+
+# Dashboard & Visualization
+dash
+dash-bootstrap-components
+plotly
+
+# AI Narrative (Groq)
+groq
+httpx
+
+# Threat Intelligence
+requests
+
+# Packet Capture
+scapy
+cicflowmeter
+
+# Scheduling
+APScheduler
+
+# Utilities
+python-dotenv
+loguru
+schedule
+werkzeug
+psutil
+
+# Testing
+pytest
+pytest-flask

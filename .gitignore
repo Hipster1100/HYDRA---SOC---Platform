@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Environment variables (NEVER commit this)
+.env
+
+# ML model files (large binaries — regenerate with train.py)
+models/*.pkl
+models/*.joblib
+models/training_report.json
+
+# Logs
+logs/
+
+# Data (large datasets)
+data/cicids2017/
+
+# OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker volumes
+mysql_data/
+
+# Scratch / temp files
+scratch/
+query
+rewrite_css.py
+rewrite_ui.py
+check_brackets.py
+check_brackets2.py
+repair_db.py
+
+# Agent / tool state
+.agent_state.json
+
+# Test cache
+.pytest_cache/
+
+# Extra venvs
+antigravity_fresh_venv/
+antigravity_venv/

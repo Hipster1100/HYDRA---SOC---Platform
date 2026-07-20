@@ -1,0 +1,57 @@
+services:
+  # ── MySQL Database ──────────────────────────────────────────────────────────
+  db:
+    image: mysql:8.0
+    container_name: soc_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: soc_db
+      MYSQL_CHARACTER_SET_SERVER: utf8mb4
+      MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "--password=${DB_PASSWORD}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Monitoring Application ──────────────────────────────────────────────────
+  app:
+    build: .
+    container_name: soc_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: soc_db
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      SNIFFER_INTERFACE: ${SNIFFER_INTERFACE}
+      ABUSEIPDB_KEY: ${ABUSEIPDB_KEY}
+      VIRUSTOTAL_KEY: ${VIRUSTOTAL_KEY}
+      IPINFO_TOKEN: ${IPINFO_TOKEN}
+      SECRET_KEY: ${SECRET_KEY}
+    ports:
+      - "5000:5000" # Flask API
+      - "5005:5005" # Updated FLASK_PORT
+      - "5006:5006" # New FLASK_PORT from .env
+      - "8050:8050" # Dash dashboard
+      - "10514:10514/udp" # Syslog Receiver
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - .:/app
+    command: python run.py
+
+volumes:
+  mysql_data:
